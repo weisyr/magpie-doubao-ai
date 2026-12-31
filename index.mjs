@@ -52,7 +52,7 @@ export default async function DoubaoPodPlugin(input = {}) {
 
   function bindingOf(auth) {
     if (auth?.type !== 'api' || typeof auth.key !== 'string') {
-      throw Object.assign(new ProviderError('请先登录豆包工作账号。', 401, 'sign_in_required'), { signIn: 'expired' })
+      throw Object.assign(new ProviderError('请先登录豆包账号。', 401, 'sign_in_required'), { signIn: 'expired' })
     }
     let binding
     try { binding = JSON.parse(auth.key) }
@@ -86,6 +86,23 @@ export default async function DoubaoPodPlugin(input = {}) {
       cookies: session.jar ? [...session.jar.cookies.values()] : (session.cookieSnapshot || []),
       ...extra,
     })
+    // 登录刚落盘的这份就是保管库现状：记到 session 上，
+    // 之后服务端换票才能回写（不用等下次重启从保管库读）。
+    // 飞书源 persistCookies=false，不参与回写。
+    if (session.persistCookies) {
+      session.binding = { ...session.binding, uid: info.uid }
+      session.vaultAccount = {
+        uid: info.uid,
+        name: info.name ?? '',
+        profile: extra.profile ?? session.profile ?? '',
+        userDataDir: extra.userDataDir ?? '',
+        clientInfo: info.clientInfo ?? {},
+        clientVersion: info.clientVersion ?? '',
+        bot: info.bot ?? '',
+        cookies: session.jar ? [...session.jar.cookies.values()] : (session.cookieSnapshot || []),
+        savedAt: Date.now(),
+      }
+    }
     sessions.set(info.uid, session)
     return info
   }
@@ -412,9 +429,9 @@ export default async function DoubaoPodPlugin(input = {}) {
           const catalog = await sessionFor(auth).models(undefined, true)
           return magpieModels(catalog, PROVIDER)
         } catch (error) {
-          log('warn', `获取豆包工作模型失败：${error?.message}`)
+          log('warn', `获取豆包模型失败：${error?.message}`)
           if (error?.signIn) throw error
-          return markFellBack(provider.models, `豆包工作的模型列表没取到：${error?.message ?? error}`)
+          return markFellBack(provider.models, `豆包的模型列表没取到：${error?.message ?? error}`)
         }
       },
     },

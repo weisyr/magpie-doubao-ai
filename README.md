@@ -1,20 +1,28 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/miaocell/magpie-doubao-work-auth/main/assets/icon.svg" width="120" alt="magpie-doubao-work-auth" />
+<img src="https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/doubao_avatar_red_favicon_v2.png" width="120" alt="豆包" />
 
-# magpie-doubao-work-auth
+# 豆包（magpie-doubao-work-auth）
 
 **无需登录豆包客户端，本机无需下载豆包工作**
 
 把豆包工作（Doubao Work）的订阅额度接成 [magpie](https://usemagpie.ai) 网关上的一组模型
 
 [![LINUX DO 社区](https://img.shields.io/badge/LINUX%20DO-%E7%A4%BE%E5%8C%BA-FFB003?style=flat-square)](https://linux.do)
-[![Release](https://img.shields.io/github/v/release/miaocell/magpie-doubao-work-auth?style=flat-square)](https://github.com/miaocell/magpie-doubao-work-auth/releases)
 [![License](https://img.shields.io/badge/license-MITNC--1.0-red?style=flat-square)](LICENSE)
 
 [安装](#装) · [登录](#登录) · [模型](#拿到的模型) · [功能](#功能) · [风控](#风控方面的处理) · [致谢](CREDITS.md) · [声明](NOTICE.md)
 
 </div>
+
+
+> **这是 weisyr 的 fork**，基于 [miaocell/magpie-doubao-work-auth](https://github.com/miaocell/magpie-doubao-work-auth)（上游 0.5.10 / main `902202c`），本地改动：
+> - 显示名改「豆包」，图标换经典豆包图标（取自豆包官网 favicon，商标归字节跳动所有）
+> - cookie 回写保管库：服务端换票后落盘，粘贴 cookie 登录不再重启即失效
+> - 代签/验证窗口关浏览器前回收页面换的新 cookie 并回写
+>
+> 安装：`magpie plugin add github:weisyr/magpie-doubao-ai`
+> 包名仍是 `magpie-doubao-work-auth`、provider id 仍是 `doubao`，与上游版共用同一保管库和账号，覆盖安装不丢登录；手机壳子静默签到按 id 和保管库目录匹配，改名换图标不影响它。
 
 ---
 
