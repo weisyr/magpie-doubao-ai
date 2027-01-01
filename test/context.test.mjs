@@ -116,7 +116,7 @@ test('复用会话带上 conversation_id 且不新建会话', () => {
   assert.equal(fresh.client_meta.last_message_index, 0)
 })
 
-test('复用时分段文本仍带指令头', () => {
+test('复用时分段文本不再重发指令头（0.5.14 起）', () => {
   const p = prepareRequest({
     model: 'x',
     messages: history(),
@@ -124,8 +124,28 @@ test('复用时分段文本仍带指令头', () => {
   })
   const reuse = upstreamBody({ bot: '1' }, p, selected, [], { conversationId: '1', messageIndex: 2 })
   const text = reuse.messages[0].content_block[0].content.text_block.text
-  // 工具约定必须在每次调用时都给，服务端不替我们记这些
-  assert.match(text, /工具/, '复用模式也要带工具说明')
+  // 0.5.14：复用轮次只发本轮新增内容。首轮完整包已经把指令/工具目录发进服务端
+  // 会话了，后续轮再重发一整包「指令+系统提示+JSON」，形态上就是每轮一次提示
+  // 注入——真机实测第二轮起会被豆包内容审核拦（审核墙修复，见 CHANGELOG 0.5.14）。
+  assert.match(text, /最后一个问题/, '本轮的新内容要在')
+  assert.doesNotMatch(text, /工具/, '指令头不再进 delta')
+})
+
+test('指令/工具签名变了会换会话键（0.5.14 起）', () => {
+  const tool = [{ type: 'function', function: { name: 'read_file', parameters: { type: 'object' } } }]
+  const a = prepareRequest({ model: 'x', messages: history(), tools: tool })
+  const b = prepareRequest({ model: 'x', messages: history() })
+  assert.notEqual(
+    conversationKey(a.conversation, selected, a.contextSignature).key,
+    conversationKey(b.conversation, selected, b.contextSignature).key,
+    '工具签名不同就必须开新会话走完整包',
+  )
+  const c = prepareRequest({ model: 'x', messages: history(), tools: tool })
+  assert.equal(
+    conversationKey(a.conversation, selected, a.contextSignature).key,
+    conversationKey(c.conversation, selected, c.contextSignature).key,
+    '同一段历史 + 同一签名就该复用同一个会话',
+  )
 })
 
 test('存会话的键 == 下一轮查询的键（跨阶段，这是复用能不能命中的关键）', () => {
