@@ -16,14 +16,63 @@
 </div>
 
 
-> **这是 weisyr 的 fork**，基于 [miaocell/magpie-doubao-work-auth](https://github.com/miaocell/magpie-doubao-work-auth)（上游 0.5.10 / main `902202c`），本地改动：
-> - 显示名改「豆包」，图标换经典豆包图标（取自豆包官网 favicon，商标归字节跳动所有）
-> - cookie 回写保管库：服务端换票后落盘，粘贴 cookie 登录不再重启即失效
-> - 代签/验证窗口关浏览器前回收页面换的新 cookie 并回写
-> - 审核墙修复（0.5.14）：复用轮次只发新增原话不重发整包注入，审核墙识别后删污染绑定换新会话重试，标题生成本地拦截
->
-> 安装：`magpie plugin add github:weisyr/magpie-doubao-ai`
-> 包名仍是 `magpie-doubao-work-auth`、provider id 仍是 `doubao`，与上游版共用同一保管库和账号，覆盖安装不丢登录；手机壳子静默签到按 id 和保管库目录匹配，改名换图标不影响它。
+> **这是 weisyr 的 fork**，基于 [miaocell/magpie-doubao-work-auth](https://github.com/miaocell/magpie-doubao-work-auth)（上游 0.5.10 / main `902202c`）。上游功能（多账号、模型菜单、工具调用、思考透传、额度与签到状态）全部保留，本版本在此之上做了下面这些优化和新增。安装：`magpie plugin add github:weisyr/magpie-doubao-ai`
+
+## 本版本优化与新增功能（weisyr fork）
+
+### 1. Cookie 回写保管库（0.5.11）— 修「粘贴 Cookie 登录很快失效」
+
+上游只把服务端 `Set-Cookie` 换的新票吸收进内存，核心一重启就读回旧票，登录很快失效。本版本：jar 吸收换票有实际变化时防抖 3 秒经 `saveAccount` 写回保管库（保留账号名、profile、clientInfo、bot 等字段，DPAPI / AES-256-GCM 走原有加密存储），进程退出前 flush，失败只记日志不挡对话。只对保管库来源账号开启；飞书源、CLI 源不回写。host-only 换票归一到父域，防同名 cookie 新旧并存。
+
+### 2. 浏览器 Cookie 回收（0.5.12）— 签到/验证窗口的新票不浪费
+
+电脑端静默代签和风控验证窗口关浏览器前，经 CDP `Network.getCookies`（显式传 doubao.com / www / accounts 三个域）取回页面换的新 cookie，合并进 session jar 并走回写落盘。只在见过签到卡片（登录态有效）且当前页非登录页时回收，判不准不回收，防访客 cookie 污染账号。合并只收 doubao 域、只更新/新增、空值与过期过滤、不删浏览器没有的项；回收失败只记日志，不改签到结果。
+
+### 3. 改名「豆包」+ 经典豆包图标（0.5.13）
+
+显示名「豆包工作」→「豆包」，图标换经典豆包图标（取自豆包官网 favicon，商标归字节跳动所有），内嵌 data URI 不依赖外部文件。**包名仍是 `magpie-doubao-work-auth`、provider id 仍是 `doubao`**，与上游版共用同一保管库和账号，覆盖安装不丢登录；手机壳子静默签到按 id 和保管库目录匹配，改名换图标不影响它。
+
+### 4. 审核墙修复（0.5.14）— 修 DSH/Eta 多轮对话被豆包审核拦
+
+病灶：上游复用轮次每轮重发「指令 + 完整系统提示 + 工具目录」整包 JSON，豆包审核判提示注入，第二轮起回复全是「该内容涉嫌违反豆包使用规范」；墙文还被当正常回复登记进复用会话，越拦越死。修复五处：
+
+- **Delta 瘦身**：复用轮次只发新增用户原话；工具结果轮只发工具结果 + 一句续轮提醒；指令/工具签名进会话键，签名变了自动开新会话发完整包，不缺指令。
+- **辅助请求本地拦截**：DSH/Eta 的标题生成请求本地返回标题，不上游、不建豆包会话、不耗额度、不在豆包侧栏多会话。
+- **审核墙识别 + 重试**：流式探测固定墙文，认出后删污染绑定（registry 记录 + 服务端会话）、换全新会话完整包自动重试一次；仍拦转明确错误 `content_moderated`，墙文绝不登记 registry、不当正常回复。
+- **历史剔墙文**：组装时剔掉历史里的墙文 assistant 条目，旧污染会话可自愈。
+- **正文剥注入噪声**：剥 `system-reminder` 块，减小整包误判。
+
+注意：真敏感内容被拦不做改写绕过。Eta 后台记忆维护会把记忆摘录和近期对话原文发给上游，别用豆包模型跑后台维护。
+
+### 5. 原生生图兜底 + 独立触发词（0.5.15）
+
+上游无生图能力（`output.image: false`，且指令关了豆包内置工具）。本版本加两条生图路，都走豆包原生 Seedream、独立会话不污染工具协议会话：
+
+- **独立触发词直达**：说「豆包生图 / 用豆包画 / 豆包画图 / 原生生图 / Seedream」+ 描述，直接原生生图。普通「画一只猫」不触发，仍先走客户端生图工具，避免默认烧积分。只说触发词没描述会提示补描述，不上游。
+- **工具生图失败兜底**：客户端（Eta/DSH）生图工具调用失败、没返回可用结果时，自动拿原提示词（优先工具参数里的 prompt）原生生图补一张，只兜底一次；工具成功不触发；原生也失败就明说，不编造图片链接。
+
+成本提醒：Seedream 与文字共用同一额度池，一张约十几积分，批量/反复重抽几百上千积分，只作兜底和显式触发，别当免费生图后端。图片块确切形状未真机验证，靠原始事件通用 URL 扫描捕获（去重、排除头像/图标/输入附件）。
+
+### 6. 贴图返回标准（0.5.16）— 按 Muse 插件 v1.3.20 标准交付
+
+生出的图按客户端各自能渲染的方式贴回，不再只贴远程链接：
+
+- **DSH Go / Operit2**：下载图片字节后正文 Markdown data URI 内嵌显示，零工具调用；同时存 `/storage/emulated/0/Pictures/Magpie/`，成功不贴存盘路径脚注、不附结构化附件/镜像重复副本。
+- **Eta**（不渲染 Markdown 图片，`show_image` 只认本地路径）：直写 `Pictures/Magpie/` 后只调一次 `show_image` 出图片卡片；直写失败退 `write_file` 大块写入（511KiB/块）+ 终端解码；再失败退终端 32KB 分片；工具结果回来本地拦截收尾，不重复生图、不重复正文。工具须本轮声明才用，没声明不硬发。
+- **通用**：按本轮声明工具识别客户端（`show_image`→Eta，`package_proxy`+`use_package`→Operit，DSH 工具/标记→DSH，识别不了走通用内嵌）；下载 30 秒超时、16MB 上限、content-type 与魔数双校验；同图双格式只留一份；剥 C2PA/XMP/EXIF 签名占位块防网关防循环；下载失败/超限退远程 URL Markdown 并如实说明。只保留一句扣积分说明。
+
+### 版本一览
+
+| 版本 | 内容 |
+| --- | --- |
+| 0.5.11 | Cookie 回写保管库 |
+| 0.5.12 | 代签/验证浏览器 Cookie 回收 |
+| 0.5.13 | 改名「豆包」+ 经典豆包图标 |
+| 0.5.14 | 审核墙全套修复（delta 瘦身、标题拦截、墙文识别重试） |
+| 0.5.15 | 原生生图兜底 + 独立触发词 |
+| 0.5.16 | 贴图返回标准（DSH/Operit 内嵌、Eta show_image） |
+
+全量测试 325/325。未真机验证：豆包生图图片块确切形状、三端真机贴图渲染、直写共享目录权限、实际扣分。装法：本地导入 zip 覆盖或 `magpie plugin add github:weisyr/magpie-doubao-ai`，列表显示对应版本后关掉再打开插件确保重载；账号和保管库不受影响。注意上游检查更新可能覆盖回正式版。
 
 ---
 
@@ -156,17 +205,17 @@ doubao auth status    # 想确认的话，这条能看出登没登上
 在 magpie 里：**插件 → 添加插件**，来源填
 
 ```
-github:miaocell/magpie-doubao-work-auth
+github:weisyr/magpie-doubao-ai
 ```
 
-想锁定版本就加 `#` 和 tag，例如 `github:miaocell/magpie-doubao-work-auth#0.5.2`。
+上游原版是 `github:miaocell/magpie-doubao-work-auth`，想锁定版本就加 `#` 和 tag。
 
-装完在「豆包工作」那一行点登录，选一种登录方式（见下），然后到用量页确认积分显示正常。
+装完在「豆包」那一行点登录，选一种登录方式（见下），然后到用量页确认积分显示正常。
 
 命令行也行：
 
 ```sh
-magpie plugin add github:miaocell/magpie-doubao-work-auth
+magpie plugin add github:weisyr/magpie-doubao-ai
 magpie plugin login doubao
 magpie provider test doubao
 magpie quota
@@ -319,6 +368,8 @@ Linux 支持只在「粘贴 Cookie」这条路上验过。
 | `lib/context.mjs` | 会话复用：前缀键、conversation_id 持久化 |
 | `lib/image.mjs` | 图片上传四步与 S3 V4 签名、格式嗅探 |
 | `lib/image-source.mjs` | 图片地址解析（data: / http(s):） |
+| `lib/image-gen.mjs` | 原生生图触发词/工具失败兜底判定、图片 URL 通用扫描 |
+| `lib/image-delivery.mjs` | 贴图交付（Muse v1.3.20 标准）：客户端识别、下载校验去重、DSH/Operit data URI 内嵌、Eta 直写+show_image 状态机 |
 | `lib/verify.mjs` | 半自动过验证窗口 |
 | `lib/lease.mjs` | 临时会话的建立与清理 |
 | `lib/quota.mjs` | 额度换算、签到状态做成额度窗口 |
@@ -330,6 +381,9 @@ Linux 支持只在「粘贴 Cookie」这条路上验过。
 | `lib/vault.mjs` | 账号保管库（DPAPI / AES-GCM） |
 | `lib/errors.mjs` | 错误码映射 |
 | `lib/diag.mjs` | 400 诊断文件落盘 |
+| `lib/auxiliary.mjs` | 标题生成等辅助请求本地拦截（0.5.14） |
+| `lib/moderation-wall.mjs` | 审核墙识别（0.5.14） |
+| `lib/checkin-browser.mjs` | 电脑端静默代签 + 浏览器 cookie 回收（上游 0.5.9 起，回收为 0.5.12） |
 
 ## 测试
 
@@ -337,7 +391,7 @@ Linux 支持只在「粘贴 Cookie」这条路上验过。
 node --test "test/*.test.mjs"
 ```
 
-198 个测试，覆盖模型解析与倍率、稳定 ID 映射、流翻译、协议组装与长度压缩、图片格式嗅探与 S3 签名、会话复用键计算、额度换算、多账号隔离、Cookie 解析、串行化与签到只读保证。
+325 个测试，覆盖模型解析与倍率、稳定 ID 映射、流翻译、协议组装与长度压缩、图片格式嗅探与 S3 签名、会话复用键计算、额度换算、多账号隔离、Cookie 解析、串行化与签到只读保证，以及本 fork 的 cookie 回写/回收、审核墙修复、原生生图触发与兜底、贴图交付。
 
 不需要构建，不装依赖——只用 Node/Bun 内置模块，包括自写的 SQLite 页面读取器（插件安装时不跑构建脚本，原生模块装不上）。
 
